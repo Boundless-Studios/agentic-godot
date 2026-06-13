@@ -485,6 +485,17 @@ func _handle_input_post(peer: StreamPeerTCP, body: String) -> void:
 			key.ctrl_pressed = bool(payload.get("ctrl", false))
 			key.shift_pressed = bool(payload.get("shift", false))
 			key.alt_pressed = bool(payload.get("alt", false))
+			# BOU-1636: text controls (LineEdit/TextEdit) insert from the event's
+			# unicode, not its keycode. A synthetic key event with unicode 0 never
+			# types into a focused field. Honour an explicit `unicode` from the
+			# payload (how type_text drives per-char entry); otherwise derive it
+			# from a printable keycode so key_press("A")/("Space") still produce
+			# text. Non-printable keys (Enter, arrows, Escape) derive to 0 and stay
+			# navigation-only, preserving existing behaviour.
+			var unicode_val: int = int(payload.get("unicode", 0))
+			if unicode_val == 0:
+				unicode_val = _derive_unicode(key.keycode, key.shift_pressed)
+			key.unicode = unicode_val
 			event = key
 		_:
 			_respond_json(peer, {"ok": false, "error": "unknown type: %s" % event_type})
@@ -500,6 +511,20 @@ func _handle_input_post(peer: StreamPeerTCP, body: String) -> void:
 	if focused != null:
 		result["focused"] = str(focused.get_path())
 	_respond_json(peer, result)
+
+
+# BOU-1636: map a printable keycode to the unicode codepoint a text control
+# would insert, so synthetic key events without an explicit unicode still type.
+# Godot letter keycodes equal their uppercase ASCII codepoint (KEY_A == 65);
+# digits/space/punctuation in the printable ASCII range map directly. Letters
+# default to lowercase unless shift is held. Anything outside printable ASCII
+# (Enter, Tab, arrows, F-keys…) returns 0 — no character is inserted.
+func _derive_unicode(keycode: int, shift: bool) -> int:
+	if keycode < 32 or keycode > 126:
+		return 0
+	if keycode >= KEY_A and keycode <= KEY_Z:
+		return keycode if shift else keycode + 32
+	return keycode
 
 
 func _scene_dump(depth: int = _DEFAULT_TREE_DEPTH) -> Dictionary:
