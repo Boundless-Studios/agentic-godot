@@ -492,8 +492,11 @@ func _handle_input_post(peer: StreamPeerTCP, body: String) -> void:
 			# from a printable keycode so key_press("A")/("Space") still produce
 			# text. Non-printable keys (Enter, arrows, Escape) derive to 0 and stay
 			# navigation-only, preserving existing behaviour.
+			# Skip derivation for Ctrl/Alt/Meta chords (e.g.
+			# key_press("S", ctrl=true)) so shortcuts keep unicode 0 and aren't
+			# inserted as text by a focused field.
 			var unicode_val: int = int(payload.get("unicode", 0))
-			if unicode_val == 0:
+			if unicode_val == 0 and not key.ctrl_pressed and not key.alt_pressed and not key.meta_pressed:
 				unicode_val = _derive_unicode(key.keycode, key.shift_pressed)
 			key.unicode = unicode_val
 			event = key
@@ -519,11 +522,24 @@ func _handle_input_post(peer: StreamPeerTCP, body: String) -> void:
 # digits/space/punctuation in the printable ASCII range map directly. Letters
 # default to lowercase unless shift is held. Anything outside printable ASCII
 # (Enter, Tab, arrows, F-keys…) returns 0 — no character is inserted.
+# US-QWERTY shifted forms for digits/punctuation, keyed by the unshifted
+# printable-ASCII codepoint (== the Godot keycode for these keys). Letters are
+# handled separately. Anything not here keeps its unshifted codepoint.
+const _SHIFTED_ASCII: Dictionary = {
+	49: 33, 50: 64, 51: 35, 52: 36, 53: 37,   # 1!  2@  3#  4$  5%
+	54: 94, 55: 38, 56: 42, 57: 40, 48: 41,   # 6^  7&  8*  9(  0)
+	45: 95, 61: 43, 91: 123, 93: 125, 92: 124, # -_  =+  [{  ]}  \|
+	59: 58, 39: 34, 44: 60, 46: 62, 47: 63,   # ;:  '"  ,<  .>  /?
+	96: 126,                                    # `~
+}
+
 func _derive_unicode(keycode: int, shift: bool) -> int:
 	if keycode < 32 or keycode > 126:
 		return 0
 	if keycode >= KEY_A and keycode <= KEY_Z:
 		return keycode if shift else keycode + 32
+	if shift:
+		return _SHIFTED_ASCII.get(keycode, keycode)
 	return keycode
 
 

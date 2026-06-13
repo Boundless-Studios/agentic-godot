@@ -32,6 +32,27 @@ def test_key_input_sets_unicode_from_payload_or_derived() -> None:
     # …and falls back to deriving it when not provided.
     assert "_derive_unicode(" in handler
     assert "key.unicode = " in handler
+    # …but NOT for Ctrl/Alt/Meta chords — those keep unicode 0 so shortcuts
+    # (e.g. Ctrl+S) aren't inserted as text by a focused field.
+    assert "not key.ctrl_pressed" in handler
+    assert "not key.alt_pressed" in handler
+    assert "not key.meta_pressed" in handler
+
+
+def test_derive_unicode_maps_shifted_digits_and_punctuation() -> None:
+    """Shift+digit/punctuation yields the US-QWERTY shifted symbol (e.g. 1 -> !)."""
+    source = RUNTIME_INSPECTOR.read_text()
+    assert "_SHIFTED_ASCII" in source
+    # 1 (49) -> ! (33), 2 (50) -> @ (64), - (45) -> _ (95), / (47) -> ? (63)
+    assert "49: 33" in source
+    assert "50: 64" in source
+    assert "45: 95" in source
+    assert "47: 63" in source
+    # The helper consults the map only when shift is held.
+    body = source.split("func _derive_unicode(keycode: int, shift: bool) -> int:", 1)[1].split(
+        "\n\n", 1
+    )[0]
+    assert "_SHIFTED_ASCII.get(keycode, keycode)" in body
 
 
 def test_derive_unicode_maps_printable_keycodes_only() -> None:
