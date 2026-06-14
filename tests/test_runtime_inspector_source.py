@@ -37,6 +37,9 @@ def test_key_input_sets_unicode_from_payload_or_derived() -> None:
     assert "not key.ctrl_pressed" in handler
     assert "not key.alt_pressed" in handler
     assert "not key.meta_pressed" in handler
+    # …and the RELEASE event carries unicode 0 (Godot only sets it on press),
+    # so handlers reading event.unicode don't double-process on key-up.
+    assert "if key.pressed else 0" in handler
 
 
 def test_derive_unicode_maps_shifted_digits_and_punctuation() -> None:

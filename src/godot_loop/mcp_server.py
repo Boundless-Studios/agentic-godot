@@ -275,14 +275,15 @@ def type_text(text: str) -> dict:
     target field first (e.g. via `click_node` / `press_button`). Returns the
     typed text and character count.
 
-    Newlines ("\\n") are sent as an Enter key (keycode "Enter", no unicode) so
-    multiline TextEdit gets a real line break (Godot inserts text only for
-    unicode >= 32; newline is the ui_text_newline action) — and a LineEdit
-    treats it as submit.
+    Control chars are sent as key actions, not unicode (Godot text controls
+    insert only unicode >= 32): "\\n" → Enter (ui_text_newline; a LineEdit
+    treats it as submit) and "\\t" → Tab (ui_text_indent). Other characters are
+    sent with their unicode codepoint set.
     """
+    control_keys = {"\n": "Enter", "\t": "Tab"}
     for ch in text:
-        if ch == "\n":
-            base: dict[str, Any] = {"type": "key", "keycode": "Enter"}
+        if ch in control_keys:
+            base: dict[str, Any] = {"type": "key", "keycode": control_keys[ch]}
         else:
             codepoint = ord(ch)
             base = {"type": "key", "keycode": codepoint, "unicode": codepoint}

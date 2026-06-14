@@ -498,7 +498,10 @@ func _handle_input_post(peer: StreamPeerTCP, body: String) -> void:
 			var unicode_val: int = int(payload.get("unicode", 0))
 			if unicode_val == 0 and not key.ctrl_pressed and not key.alt_pressed and not key.meta_pressed:
 				unicode_val = _derive_unicode(key.keycode, key.shift_pressed)
-			key.unicode = unicode_val
+			# Godot only populates InputEventKey.unicode on the PRESS event; a real
+			# release carries 0. Mirror that so _input/_unhandled_key_input handlers
+			# that read event.unicode don't process the same character twice.
+			key.unicode = unicode_val if key.pressed else 0
 			event = key
 		_:
 			_respond_json(peer, {"ok": false, "error": "unknown type: %s" % event_type})

@@ -546,6 +546,20 @@ def test_type_text_sends_newline_as_enter_key(monkeypatch: pytest.MonkeyPatch) -
     assert payloads[4] == {"type": "key", "keycode": 98, "unicode": 98, "pressed": True}
 
 
+def test_type_text_sends_tab_as_tab_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A '\\t' is sent as a Tab key (no unicode); Godot drops unicode < 32."""
+    posts = _patch_inspector_post(monkeypatch, _FakeResponse('{"ok": true}'))
+
+    mcp_server.type_text("a\tb")
+
+    payloads = [p for _, p in posts]
+    assert payloads[0] == {"type": "key", "keycode": 97, "unicode": 97, "pressed": True}
+    assert payloads[2] == {"type": "key", "keycode": "Tab", "pressed": True}
+    assert "unicode" not in payloads[2]
+    assert payloads[3] == {"type": "key", "keycode": "Tab", "pressed": False}
+    assert payloads[4] == {"type": "key", "keycode": 98, "unicode": 98, "pressed": True}
+
+
 def test_key_press_forwards_unicode_field(monkeypatch: pytest.MonkeyPatch) -> None:
     """key_press includes a `unicode` field so text controls can insert the char."""
     posts = _patch_inspector_post(monkeypatch, _FakeResponse('{"ok": true}'))
