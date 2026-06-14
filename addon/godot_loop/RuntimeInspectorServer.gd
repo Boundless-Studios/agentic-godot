@@ -485,6 +485,23 @@ func _handle_input_post(peer: StreamPeerTCP, body: String) -> void:
 			key.ctrl_pressed = bool(payload.get("ctrl", false))
 			key.shift_pressed = bool(payload.get("shift", false))
 			key.alt_pressed = bool(payload.get("alt", false))
+			# BOU-1636: text controls (LineEdit/TextEdit) insert from the event's
+			# unicode, not its keycode. A synthetic key event with unicode 0 never
+			# types into a focused field. Honour an explicit `unicode` from the
+			# payload (how type_text drives per-char entry); otherwise derive it
+			# from a printable keycode so key_press("A")/("Space") still produce
+			# text. Non-printable keys (Enter, arrows, Escape) derive to 0 and stay
+			# navigation-only, preserving existing behaviour.
+			# Skip derivation for Ctrl/Alt/Meta chords (e.g.
+			# key_press("S", ctrl=true)) so shortcuts keep unicode 0 and aren't
+			# inserted as text by a focused field.
+			var unicode_val: int = int(payload.get("unicode", 0))
+			if unicode_val == 0 and not key.ctrl_pressed and not key.alt_pressed and not key.meta_pressed:
+				unicode_val = _derive_unicode(key.keycode, key.shift_pressed)
+			# Godot only populates InputEventKey.unicode on the PRESS event; a real
+			# release carries 0. Mirror that so _input/_unhandled_key_input handlers
+			# that read event.unicode don't process the same character twice.
+			key.unicode = unicode_val if key.pressed else 0
 			event = key
 		_:
 			_respond_json(peer, {"ok": false, "error": "unknown type: %s" % event_type})
@@ -500,6 +517,33 @@ func _handle_input_post(peer: StreamPeerTCP, body: String) -> void:
 	if focused != null:
 		result["focused"] = str(focused.get_path())
 	_respond_json(peer, result)
+
+
+# BOU-1636: map a printable keycode to the unicode codepoint a text control
+# would insert, so synthetic key events without an explicit unicode still type.
+# Godot letter keycodes equal their uppercase ASCII codepoint (KEY_A == 65);
+# digits/space/punctuation in the printable ASCII range map directly. Letters
+# default to lowercase unless shift is held. Anything outside printable ASCII
+# (Enter, Tab, arrows, F-keys…) returns 0 — no character is inserted.
+# US-QWERTY shifted forms for digits/punctuation, keyed by the unshifted
+# printable-ASCII codepoint (== the Godot keycode for these keys). Letters are
+# handled separately. Anything not here keeps its unshifted codepoint.
+const _SHIFTED_ASCII: Dictionary = {
+	49: 33, 50: 64, 51: 35, 52: 36, 53: 37,   # 1!  2@  3#  4$  5%
+	54: 94, 55: 38, 56: 42, 57: 40, 48: 41,   # 6^  7&  8*  9(  0)
+	45: 95, 61: 43, 91: 123, 93: 125, 92: 124, # -_  =+  [{  ]}  \|
+	59: 58, 39: 34, 44: 60, 46: 62, 47: 63,   # ;:  '"  ,<  .>  /?
+	96: 126,                                    # `~
+}
+
+func _derive_unicode(keycode: int, shift: bool) -> int:
+	if keycode < 32 or keycode > 126:
+		return 0
+	if keycode >= KEY_A and keycode <= KEY_Z:
+		return keycode if shift else keycode + 32
+	if shift:
+		return _SHIFTED_ASCII.get(keycode, keycode)
+	return keycode
 
 
 func _scene_dump(depth: int = _DEFAULT_TREE_DEPTH) -> Dictionary:

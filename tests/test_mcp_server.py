@@ -504,3 +504,78 @@ def test_launch_runtime_omits_access_token_when_not_provided(
 
     argv = captured["argv"]
     assert not any(a.startswith("--access-token=") for a in argv)
+
+
+# ---------------------------------------------------------------------------
+# BOU-1636: text entry into LineEdit — type_text + key_press unicode passthrough.
+# ---------------------------------------------------------------------------
+
+
+def test_type_text_posts_one_key_pair_per_char_with_unicode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """type_text sends press+release per char, each carrying the char's codepoint."""
+    posts = _patch_inspector_post(monkeypatch, _FakeResponse('{"ok": true}'))
+
+    result = mcp_server.type_text("aB")
+
+    # 2 chars × (press + release) = 4 posts, all to /input.
+    assert [u for u, _ in posts] == ["http://127.0.0.1:9999/input"] * 4
+    payloads = [p for _, p in posts]
+    # 'a' → codepoint 97, pressed then released
+    assert payloads[0] == {"type": "key", "keycode": 97, "unicode": 97, "pressed": True}
+    assert payloads[1] == {"type": "key", "keycode": 97, "unicode": 97, "pressed": False}
+    # 'B' → codepoint 66
+    assert payloads[2] == {"type": "key", "keycode": 66, "unicode": 66, "pressed": True}
+    assert payloads[3] == {"type": "key", "keycode": 66, "unicode": 66, "pressed": False}
+    assert result == {"ok": True, "typed": "aB", "count": 2}
+
+
+def test_type_text_sends_newline_as_enter_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A '\\n' is sent as an Enter key (no unicode), not unicode 10 (which Godot drops)."""
+    posts = _patch_inspector_post(monkeypatch, _FakeResponse('{"ok": true}'))
+
+    mcp_server.type_text("a\nb")
+
+    payloads = [p for _, p in posts]
+    # 'a' press/release with unicode, then Enter press/release (no unicode), then 'b'.
+    assert payloads[0] == {"type": "key", "keycode": 97, "unicode": 97, "pressed": True}
+    assert payloads[2] == {"type": "key", "keycode": "Enter", "pressed": True}
+    assert "unicode" not in payloads[2]
+    assert payloads[3] == {"type": "key", "keycode": "Enter", "pressed": False}
+    assert payloads[4] == {"type": "key", "keycode": 98, "unicode": 98, "pressed": True}
+
+
+def test_type_text_sends_tab_as_tab_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A '\\t' is sent as a Tab key (no unicode); Godot drops unicode < 32."""
+    posts = _patch_inspector_post(monkeypatch, _FakeResponse('{"ok": true}'))
+
+    mcp_server.type_text("a\tb")
+
+    payloads = [p for _, p in posts]
+    assert payloads[0] == {"type": "key", "keycode": 97, "unicode": 97, "pressed": True}
+    assert payloads[2] == {"type": "key", "keycode": "Tab", "pressed": True}
+    assert "unicode" not in payloads[2]
+    assert payloads[3] == {"type": "key", "keycode": "Tab", "pressed": False}
+    assert payloads[4] == {"type": "key", "keycode": 98, "unicode": 98, "pressed": True}
+
+
+def test_key_press_forwards_unicode_field(monkeypatch: pytest.MonkeyPatch) -> None:
+    """key_press includes a `unicode` field so text controls can insert the char."""
+    posts = _patch_inspector_post(monkeypatch, _FakeResponse('{"ok": true}'))
+
+    mcp_server.key_press(keycode="A", unicode=97)
+
+    # press + release both carry unicode=97.
+    assert all(p["unicode"] == 97 for _, p in posts)
+    assert posts[0][1]["pressed"] is True
+    assert posts[1][1]["pressed"] is False
+
+
+def test_key_press_defaults_unicode_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Omitting unicode sends 0 so the runtime derives it from a printable keycode."""
+    posts = _patch_inspector_post(monkeypatch, _FakeResponse('{"ok": true}'))
+
+    mcp_server.key_press(keycode="Enter")
+
+    assert all(p["unicode"] == 0 for _, p in posts)

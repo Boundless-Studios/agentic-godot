@@ -244,19 +244,52 @@ def key_press(
     ctrl: bool = False,
     alt: bool = False,
     meta: bool = False,
+    unicode: int = 0,
 ) -> dict:
     """Press and release a key.
 
     keycode is a Godot key string (e.g. "A", "Enter", "Space", "Escape")
     or an integer keycode.
+
+    `unicode` is the codepoint a text control (LineEdit/TextEdit) inserts.
+    Leave it 0 and the runtime derives it from a printable keycode; set it
+    explicitly to type a specific character. To enter a whole string into a
+    focused field, prefer `type_text`.
     """
     base: dict[str, Any] = {
         "type": "key", "keycode": keycode,
         "shift": shift, "ctrl": ctrl, "alt": alt, "meta": meta,
+        "unicode": unicode,
     }
     down = _http_post_json("/input", {**base, "pressed": True})
     up = _http_post_json("/input", {**base, "pressed": False})
     return {"down": down, "up": up}
+
+
+@mcp.tool()
+def type_text(text: str) -> dict:
+    """Type a string into the currently-focused control (e.g. a LineEdit).
+
+    Sends one press/release key event per character with its unicode codepoint
+    set, which is what Godot text controls read to insert text. Focus the
+    target field first (e.g. via `click_node` / `press_button`). Returns the
+    typed text and character count.
+
+    Control chars are sent as key actions, not unicode (Godot text controls
+    insert only unicode >= 32): "\\n" → Enter (ui_text_newline; a LineEdit
+    treats it as submit) and "\\t" → Tab (ui_text_indent). Other characters are
+    sent with their unicode codepoint set.
+    """
+    control_keys = {"\n": "Enter", "\t": "Tab"}
+    for ch in text:
+        if ch in control_keys:
+            base: dict[str, Any] = {"type": "key", "keycode": control_keys[ch]}
+        else:
+            codepoint = ord(ch)
+            base = {"type": "key", "keycode": codepoint, "unicode": codepoint}
+        _http_post_json("/input", {**base, "pressed": True})
+        _http_post_json("/input", {**base, "pressed": False})
+    return {"ok": True, "typed": text, "count": len(text)}
 
 
 @mcp.tool()
